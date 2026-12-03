@@ -15,8 +15,8 @@
          :git/sha "1ee12aaaf587c5fae22cb94747fe280c20e3380b"}
         jlt-commons/ebb
         {:git/url "https://github.com/jlt-commons/ebb"
-         :git/tag "v0.1.4"
-         :git/sha "15f6f7c0ee8b54a862e9f981b5867fab23459498"}
+         :git/tag "v0.1.6"
+         :git/sha "99c054bc6c7d093680820f4cc1c29f26388e00b6"}
         domino/core
         {:git/url "https://github.com/domino-clj/domino.git"
          :git/tag "v0.5.0"
