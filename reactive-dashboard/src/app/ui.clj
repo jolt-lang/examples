@@ -34,7 +34,7 @@
   (let [xs   (vec (map double series))
         n    (count xs)
         top  (double (or scale-max (max 0.001 (apply max 0.0 xs))))
-        step (if (> n 1) (/ (double width) (dec n)) width)
+        step (if (> n 1) (/ (double width) (dec n)) (double width))
         pt   (fn [i v] (str (Math/round (* i step)) ","
                             (Math/round (- height (* height (min 1.0 (/ v top)))))))
         line (str/join " " (map-indexed pt xs))]
