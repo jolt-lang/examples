@@ -35,21 +35,38 @@
     (is (nil? (pipe/parse-line "/proc/stat: No such file or directory")))
     (is (nil? (pipe/parse-line "not-a-number cpu 1 2 3 4 5 6 7 8")))))
 
+(defn- in-flight
+  "Lines read but neither delivered nor discarded yet: at most one waiting in
+  relieve and one in the consumer, plus whatever the producer thread counted
+  between lane-stats' reads."
+  [{:keys [produced delivered dropped]}]
+  (- produced delivered dropped))
+
+(defn- drop-rate [before after]
+  (let [produced (- (:produced after) (:produced before 0))]
+    (if (pos? produced)
+      (/ (- (:dropped after) (:dropped before 0)) (double produced))
+      0.0)))
+
 (deftest lane-a-drops-under-a-slow-consumer
   (pipe/start-lane-a!)
   (pause 700)
-  (testing "a consumer that keeps up loses nothing"
-    (let [{:keys [produced delivered dropped]} (:a (pipe/lane-stats))]
-      (is (pos? produced))
-      (is (= produced delivered))
-      (is (zero? dropped))))
-  (testing "relieve collapses what a slow consumer cannot take"
-    (reset! pipe/consumer-delay-ms 150)
-    (pause 1500)
-    (let [{:keys [produced delivered dropped]} (:a (pipe/lane-stats))]
-      (is (pos? dropped))
-      (is (< delivered produced))
-      (is (= dropped (- produced delivered))))))
+  (let [fast (:a (pipe/lane-stats))]
+    (testing "every line is delivered, dropped or still in flight"
+      (is (pos? (:produced fast)))
+      (is (<= 0 (in-flight fast) 3)))
+    (testing "relieve collapses what a slow consumer cannot take"
+      (reset! pipe/consumer-delay-ms 150)
+      (pause 1500)
+      (let [slow (:a (pipe/lane-stats))]
+        (is (> (:dropped slow) (:dropped fast)))
+        (is (< (:delivered slow) (:produced slow)))
+        (is (<= 0 (in-flight slow) 3))
+        ;; A consumer that keeps up still drops a line whenever it is
+        ;; descheduled for longer than the producer's interval, so the claim
+        ;; is relative and measured in this one run: a slow consumer loses a
+        ;; far larger share than a fast one.
+        (is (< (* 2 (drop-rate nil fast)) (drop-rate fast slow)))))))
 
 (deftest lane-b-throttles-the-producer-instead-of-dropping
   (pipe/start-lane-b!)

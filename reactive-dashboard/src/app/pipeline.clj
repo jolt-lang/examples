@@ -112,8 +112,10 @@
          (kill! proc)
          (state/log! :ebb (str "lane " (name k) ": cancelled, destroyed pid " (pid proc))))))))
 
-(defn- lane-a-flow [produced delivered]
-  (let [source (m/relieve (fn [_ x] x) (observed-lines :a produced))]
+(defn- lane-a-flow [produced delivered dropped]
+  ;; relieve calls its reducer once per value the consumer never took, so
+  ;; counting the calls counts the drops exactly
+  (let [source (m/relieve (fn [_ x] (swap! dropped inc) x) (observed-lines :a produced))]
     (m/ap
      (let [line (m/?> source)]
        ;; the simulated render cost: parking here lets the upstream relieve
@@ -218,10 +220,10 @@
 
 (defn start-lane-a! []
   (when-not (running? :a)
-    (let [produced (atom 0) delivered (atom 0) started (now)]
+    (let [produced (atom 0) delivered (atom 0) dropped (atom 0) started (now)]
       (swap! lanes update :a merge {:produced produced :delivered delivered
-                                    :started started :last nil})
-      (start! :a (lane-a-flow produced delivered)
+                                    :dropped dropped :started started :last nil})
+      (start! :a (lane-a-flow produced delivered dropped)
               (fn [row] (swap! lanes assoc-in [:a :last] row))))))
 
 (defn start-lane-b! []
@@ -265,14 +267,17 @@
   []
   (let [{:keys [a b]} @lanes
         elapsed  (fn [t] (max 1 (- (now) (or t (now)))))
-        produced @(:produced a (atom 0))
+        ;; produced is read last: every line is produced before it is
+        ;; delivered or dropped, so produced >= delivered + dropped holds
         delivered @(:delivered a (atom 0))
+        dropped  @(:dropped a (atom 0))
+        produced @(:produced a (atom 0))
         consumed @(:consumed b (atom 0))
         b-seq    (:seq (:last b) 0)
         free-run (long (* producer-hz (/ (elapsed (:started b)) 1000.0)))]
     {:a {:running? (running? :a) :pid (pid (:proc a))
          :produced produced :delivered delivered
-         :dropped (max 0 (- produced delivered))
+         :dropped dropped
          :last (:last a)}
      :b {:running? (running? :b) :pid (pid (:proc b))
          :consumed consumed :producer-seq b-seq

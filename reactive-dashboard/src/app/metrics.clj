@@ -95,7 +95,8 @@
 (defn net-rates
   "Two `parse-netdev` snapshots and the gap between them -> bytes per second,
   per interface plus a total across all of them. Loopback is excluded from the
-  total: it is real traffic, but it does not traverse the network."
+  total: it is real traffic, but it does not traverse the network. Linux
+  calls it lo, macOS lo0."
   [prev cur dt-ms]
   (let [dt (max (or dt-ms 0) 1)
         per (into {}

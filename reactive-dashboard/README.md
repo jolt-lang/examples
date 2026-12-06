@@ -16,7 +16,7 @@ pushes a re-rendered fragment to the page whenever that state changes.
 
 ```
 jolt serve       # http://127.0.0.1:3000
-jolt -M:test     # 34 tests, a few of which spawn real child processes
+jolt -M:test     # 41 tests, a few of which spawn real child processes
 jolt build -m app.core
 ```
 
