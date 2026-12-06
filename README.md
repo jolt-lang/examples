@@ -36,6 +36,9 @@ Chez's FFI.
   libffi driven through jolt.ffi so a call's signature can be built at runtime,
   and an arpeggio from a PortAudio realtime audio callback. `jolt check`,
   `jolt structs`, `jolt libffi`, `jolt portaudio`.
+- [watch-example](watch-example/) — a web server written for `jolt watch`: an
+  Integrant system that restarts on every save, keeping its socket and its
+  state, with no REPL connected. `jolt watch -m app.system`.
 - [nrepl-example](nrepl-example/) — a jolt app that starts an nREPL server and
   parks, so you can connect an editor and drive the live process (inspect state,
   mutate it, reload code). The shape of a binary deployed to, say, a Raspberry Pi
