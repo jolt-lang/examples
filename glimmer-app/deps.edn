@@ -15,12 +15,14 @@
                                :git/sha "4887443b2c0d3f08a99ccb5084ad7d1de84b54e6"}}
 
  ;; `jolt -M:run` (or `jolt start`) opens the window and blocks until it's
- ;; closed. `jolt build -m app.core` compiles a standalone binary that loads the GTK/glib
- ;; libs at startup.
+ ;; closed. `jolt watch -m app.core` (or `jolt dev`) keeps it running and
+ ;; re-mounts it as you save source files. `jolt build -m app.core` compiles a
+ ;; standalone binary that loads the GTK/glib libs at startup.
  :aliases {:run {:main-opts ["-m" "app.core"]}}
 
  :jolt/build {:opt true
               :direct-link true
               :tree-shake true}
 
- :tasks {start "jolt -M:run"}}
+ :tasks {start "jolt -M:run"
+         dev   "jolt watch -m app.core"}}
