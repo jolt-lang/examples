@@ -2,25 +2,31 @@
   "A standard TodoMVC built with glimmer — a dynamic list of todos you can add,
   check off, delete, filter, and bulk-clear, all reactive.
 
-  State model — one reactive atom is the source of truth, with focused views
-  derived from it. It lives in top-level defonce cells (not inside a component)
-  so REPL hot-reload preserves it: redefine components and call
-  glimmer.core/reload! to re-render the running window against the same state.
-    - atom     : the whole app (todos, filter, sort flag, draft, next id)
+  State model — one reactive atom holds the board for a mounted tree, with
+  focused views derived from it. The reactive graph is code, not state: the
+  Form-2 root todo-app builds a fresh board on every mount, and mirrors its
+  value into `board`, the one defonce atom that outlives a reload. Under
+  `jolt watch` a saved file reloads the namespaces and calls after-ns-reload,
+  which re-mounts todo-app in the same window: glimmer tears down the old tree,
+  the new code builds its cells around the current board value, and your todos
+  carry over.
+    - board    : defonce plain atom holding the board data across reloads
+    - atom     : reactive source of truth for the mounted tree (in make-board)
     - cursors  : writable lenses over [:draft], [:filter], [:sort-done-last]
     - reactions: read-only derived cells — remaining, done count, visible todos
 
-  Components — Form-1 leaves live in app.widgets; the root render lives here and
-  reads the shared reactive cells. Events — :on-change / :on-activate (entry),
-  :on-click (buttons), :on-toggled (checkbutton) all appear.
+  Components — Form-1 leaves live in app.widgets; the Form-2 root render lives
+  here and reads the reactive cells make-board created. Events — :on-change /
+  :on-activate (entry), :on-click (buttons), :on-toggled (checkbutton) all appear.
 
   Rows are keyed by todo :id and interactive: each carries its own toggle and
   delete handlers, bound to that id. glimmer's keyed reconciler matches rows by
   :key, so a row's widgets and once-wired signals follow its todo across
   add/remove/reorder/filter instead of capturing a stale position — that is what
   lets the list grow, shrink, and reorder safely while you interact with it."
+  (:refer-clojure :exclude [atom])
   (:require [clojure.string :as str]
-            [glimmer.ratom :refer [atom cursor reaction]]
+            [glimmer.ratom :as r :refer [atom cursor reaction]]
             [glimmer.core :as ui]
             [glimmer-gtk.core]                  ; installs the GTK4 backend
             [app.widgets :as w]))
@@ -80,94 +86,130 @@
               :sensitive (pos? done-count)
               :tooltip   "remove completed todos"}]]])
 
-;; State lives at the top level in defonce reactive cells, not inside the
-;; component. That is what lets REPL hot-reload preserve it: re-evaluating this
-;; namespace leaves the defonce cells untouched, and glimmer.core/reload! rebuilds
-;; the component tree against the same state — reagent-style. (State kept in a
-;; component's own let would reset on every reload.)
-(defonce state (atom {:tasks   [{:id 1 :text "Read the glimmer README"  :done true}
-                                {:id 2 :text "Build the showcase app"   :done false}
-                                {:id 3 :text "Wire a signal to an atom" :done false}
-                                {:id 4 :text "Ship something with it"   :done false}]
-                      :filter  :all
-                      :sort-done-last false
-                      :draft   ""
-                      :next-id 5}))
+(def initial-board
+  {:tasks   [{:id 1 :text "Read the glimmer README"  :done true}
+             {:id 2 :text "Build the showcase app"   :done false}
+             {:id 3 :text "Wire a signal to an atom" :done false}
+             {:id 4 :text "Ship something with it"   :done false}]
+   :filter  :all
+   :sort-done-last false
+   :draft   ""
+   :next-id 5})
 
-;; cursors: writable lenses over the root atom
-(defonce draft (cursor state [:draft]))
-(defonce flt   (cursor state [:filter]))
-(defonce sort? (cursor state [:sort-done-last]))
+;; The board data outlives a reload. It is a plain atom, not a reactive cell:
+;; the cells are code, rebuilt from this value each time todo-app mounts (see
+;; make-board). jolt watch reloads the namespaces and calls after-ns-reload,
+;; which re-mounts todo-app in the same window; the new tree starts from the
+;; current todos. Plain defs (initial-board, widgets, cells) are re-evaluated.
+(defonce board (clojure.core/atom initial-board))
 
-;; reactions: read-only derived cells
-(defonce remaining  (reaction (count (remove :done (:tasks @state)))))
-(defonce done-count (reaction (count (filter :done (:tasks @state)))))
-(defonce visible    (reaction
-                      (let [ts     (:tasks @state)
-                            picked (case @flt
-                                     :active (remove :done ts)
-                                     :done   (filter :done ts)
-                                     ts)]
-                        (if @sort?
-                          (sort-by (fn [t] [(if (:done t) 1 0) (:id t)]) picked)
-                          picked))))
+;; Build one generation of the reactive board around the value in `board`: the
+;; root atom, its cursors and reactions, and the mutations that close over them.
+;; Every write to the root atom — cursor writes included — mirrors back into
+;; `board`, so the next mount starts with the current todos. When glimmer
+;; unmounts the old tree, its subscriptions detach and the old generation is
+;; left to be collected; no watcher outlives it on the persistent atom.
+(defn- make-board []
+  (let [state (atom @board)
+        _     (r/-add-watch! state
+                             (fn [_] (clojure.core/reset! board @state)))
 
-;; mutations: plain fns over the root atom (redefinable in the REPL)
-(defn add-todo []
-  (let [text (str/trim @draft)]
-    (when (seq text)
-      (swap! state (fn [s]
-                     (-> s
-                         (update :tasks conj {:id (:next-id s) :text text :done false})
-                         (assoc :draft "")
-                         (update :next-id inc)))))))
-(defn toggle-todo [id]
-  (swap! state update :tasks
-         (fn [ts] (mapv (fn [t] (if (= (:id t) id) (update t :done not) t)) ts))))
-(defn delete-todo [id]
-  (swap! state update :tasks
-         (fn [ts] (vec (remove (fn [t] (= (:id t) id)) ts)))))
-(defn toggle-all []
-  (swap! state update :tasks
-         (fn [ts] (let [target (not (every? :done ts))]
-                    (mapv (fn [t] (assoc t :done target)) ts)))))
-(defn clear-completed [] (swap! state update :tasks #(vec (remove :done %))))
+        ;; cursors: writable lenses over the root atom
+        draft (cursor state [:draft])
+        flt   (cursor state [:filter])
+        sort? (cursor state [:sort-done-last])
 
-;; The root component: a plain render over the reactive cells above. It derefs
-;; them, so it re-renders when any changes; redefine it (or any widget it calls)
-;; and (glimmer.core/reload!) to see the change in the running window.
+        ;; reactions: read-only derived cells
+        remaining  (reaction (count (remove :done (:tasks @state))))
+        done-count (reaction (count (filter :done (:tasks @state))))
+        visible    (reaction
+                     (let [ts     (:tasks @state)
+                           picked (case @flt
+                                    :active (remove :done ts)
+                                    :done   (filter :done ts)
+                                    ts)]
+                       (if @sort?
+                         (sort-by (fn [t] [(if (:done t) 1 0) (:id t)]) picked)
+                         picked)))
+
+        ;; mutations: plain fns over the root atom
+        add-todo (fn []
+                   (let [text (str/trim @draft)]
+                     (when (seq text)
+                       (swap! state (fn [s]
+                                      (-> s
+                                          (update :tasks conj {:id (:next-id s) :text text :done false})
+                                          (assoc :draft "")
+                                          (update :next-id inc)))))))
+        toggle-todo  (fn [id]
+                       (swap! state update :tasks
+                              (fn [ts] (mapv (fn [t] (if (= (:id t) id) (update t :done not) t)) ts))))
+        delete-todo  (fn [id]
+                       (swap! state update :tasks
+                              (fn [ts] (vec (remove (fn [t] (= (:id t) id)) ts)))))
+        toggle-all   (fn []
+                       (swap! state update :tasks
+                              (fn [ts] (let [target (not (every? :done ts))]
+                                         (mapv (fn [t] (assoc t :done target)) ts)))))
+        clear-completed (fn [] (swap! state update :tasks #(vec (remove :done %))))]
+    {:state state
+     :draft draft :flt flt :sort? sort?
+     :remaining remaining :done-count done-count :visible visible
+     :add-todo add-todo :toggle-todo toggle-todo :delete-todo delete-todo
+     :toggle-all toggle-all :clear-completed clear-completed}))
+
+;; The root component is Form-2: the outer fn runs once on mount (and once again
+;; on every reload!, which unmounts the old tree and mounts a fresh todo-app),
+;; building this tree's reactive board; the inner render fn derefs its cells, so
+;; it re-renders when any changes and picks up redefined child widgets.
 (defn todo-app []
-  (let [total     (+ @remaining @done-count)
-        all-done? (and (pos? total) (zero? @remaining))]
-    [:vbox {:spacing 0}
-     [title]
-     [add-bar total all-done? toggle-all draft add-todo]
-     [:separator]
-     [todo-list @visible total @flt toggle-todo delete-todo]
-     [:separator]
-     [footer @remaining @done-count flt sort? clear-completed]]))
+  (let [{:keys [draft flt sort? remaining done-count visible
+                add-todo toggle-todo delete-todo toggle-all clear-completed]}
+        (make-board)]
+    (fn []
+      (let [total     (+ @remaining @done-count)
+            all-done? (and (pos? total) (zero? @remaining))]
+        [:vbox {:spacing 0}
+         [title]
+         [add-bar total all-done? toggle-all draft add-todo]
+         [:separator]
+         [todo-list @visible total @flt toggle-todo delete-todo]
+         [:separator]
+         [footer @remaining @done-count flt sort? clear-completed]]))))
+
+;; Set while the window is open so a reload that lands before -main or after the
+;; window closes doesn't print "no running app to reload".
+(defonce running? (clojure.core/atom false))
+
+(defn after-ns-reload
+  "jolt watch calls this after this namespace loads back on top of itself. This
+  namespace requires every component, so editing app.widgets (or anything else
+  it requires) reloads app.core too, last. Re-mount the root in the open window
+  so the new code replaces the rendered tree; `board` carries the state over."
+  []
+  (when @running?
+    (ui/reload! todo-app)))
 
 (defn -main [& _]
-  (ui/run todo-app
-          :title "glimmer · todos"
-          :width 460 :height 600
-          :app-id "glimmer.app.todos"))
+  (clojure.core/reset! running? true)
+  (try
+    (ui/run todo-app
+            :title "glimmer · todos"
+            :width 460 :height 600
+            :app-id "glimmer.app.todos")
+    (finally
+      (clojure.core/reset! running? false))))
 
-;; Live development from the REPL (reagent-style), all in one window:
-;;   1. `jolt nrepl-server` in this directory, then connect your editor.
-;;   2. Evaluate (-main) to open the window. The eval returns; the app keeps
-;;      running, so the session stays live.
-;;   3. Reactive edits show up on their own: (swap! ...) / (reset! ...) a ratom the
-;;      UI derefs and the affected widgets re-render.
-;;   4. To pick up redefined component functions, re-evaluate them and then call
-;;      reload! to re-render the SAME window:
-;;        (ui/reload!)          re-runs the root and re-resolves the child widgets
-;;                              it renders, so redefined children take effect.
-;;        (ui/reload! todo-app) also swaps in a redefined root component.
-;;      State lives in the defonce cells above, so your current todos survive the
-;;      reload. Re-evaluating this whole namespace also keeps them (defonce);
-;;      reset them explicitly with (reset! state ...) when you want a clean slate.
+;; Live development, both in one window:
+;;   jolt watch -m app.core    (or: jolt dev) opens the window and reloads on
+;;                             save: jolt reloads changed namespaces and
+;;                             after-ns-reload re-mounts the tree in place.
+;;   jolt nrepl-server         connect your editor, evaluate (-main) to open the
+;;                             window, then after redefining components call
+;;                             (ui/reload! todo-app) to swap in the new code.
+;; Either way `board` keeps your current todos across the rebuild; reset them
+;; explicitly with (clojure.core/reset! board initial-board) when you want a
+;; clean slate.
 (comment
   (-main)
-  (ui/reload!)
   (ui/reload! todo-app))

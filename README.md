@@ -56,7 +56,8 @@ A task can't be named `run` or `build`: jolt's own commands take those names.
   `jolt build -m app.core`.
 - [glimmer-app](glimmer-app/) — a reactive task board on
   [glimmer](https://github.com/jolt-lang/glimmer) and its GTK4 backend: ratoms,
-  cursors, reactions, keyed lists. Needs GTK4. `jolt start`.
+  cursors, reactions, keyed lists. Needs GTK4. `jolt start`,
+  `jolt watch -m app.core`.
 - [todomvc-uikit](todomvc-uikit/) — TodoMVC on glimmer's native macOS backend,
   [glimmer-appkit](https://github.com/jolt-lang/glimmer-appkit) (the name is
   historical; it runs on the Mac). `jolt start`.
