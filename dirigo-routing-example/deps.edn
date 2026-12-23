@@ -1,0 +1,88 @@
+{:paths ["src" "resources"]
+
+ ;; Git deps are fetched into a global cache (~/.jolt/gitlibs) by jolt. Pin full
+ ;; SHAs — `git fetch` can't resolve short ones. The HTTP server is the
+ ;; jolt-lang/ring-chez-adapter library (BSD sockets over jolt.ffi); the SQLite
+ ;; binding is jolt-lang/db (jdbc.core over libsqlite3 via jolt.ffi); the rest are
+ ;; pure-Clojure libraries pulled straight from their git repos and run unchanged.
+ :deps {io.github.jolt-lang/time
+        {:git/url "https://github.com/jolt-lang/time.git"
+         :git/sha "ec750bbe1f02050389258292bcc35b95b9eca756"}
+          jolt-lang/ring-chez-adapter
+            {:git/url "https://github.com/jolt-lang/ring-chez-adapter"
+             :git/tag "v0.9.0"
+             :git/sha "c2c2462ab10503c4927d4bbf03e72a29ea7aa531"}
+         jolt-lang/db {:git/url "https://github.com/jolt-lang/db"
+                       :git/sha "ed872fabd76746c3a891e96665c874bf03f369d1"}
+         ;; crypto (AES/HMAC/SecureRandom over OpenSSL) so ring-defaults' session
+         ;; + CSRF middleware loads. Shared with http-client; jolt.deps reconciles
+         ;; the duplicate libssl/libcrypto natives to a single load.
+         jolt-lang/jolt-crypto {:git/url "https://github.com/jolt-lang/jolt-crypto"
+                                :git/sha "e6981b853adc543120b785a0c29b6d7d6a10f0fe"}
+         ring/ring-core {:mvn/version "1.15.4"}
+         ring/ring-codec {:mvn/version "1.3.0"}
+         ;; ring-defaults bundles a sensible middleware stack (params, static
+         ;; resources + content-type, session, security headers). These ring
+         ;; modules' pinned SHAs are project.clj-only (no deps.edn), so the stock
+         ;; clojure CLI can't fetch them as git deps — declared as Maven coords.
+         ring/ring-defaults {:git/url "https://github.com/ring-clojure/ring-defaults"
+                             :git/sha "39bb99fbacc4fdc85932e525a4e76556f73ba88c"}
+         ring/ring-ssl {:mvn/version "0.4.0"}
+         ring/ring-headers {:mvn/version "0.4.0"}
+         ring/ring-anti-forgery {:git/url "https://github.com/ring-clojure/ring-anti-forgery"
+                                 :git/sha "e85a1ecca38de6a2968e3d8f78fad3e1dba47b47"}
+         crypto-equality/crypto-equality {:mvn/version "1.0.1"}
+         crypto-random/crypto-random {:mvn/version "1.2.1"}
+         org.ring-clojure/ring-websocket-protocols {:mvn/version "1.15.4"}
+         org.ring-clojure/ring-websocket-middleware {:mvn/version "0.2.1"}
+         yogthos/selmer {:git/url "https://github.com/yogthos/Selmer"
+                         :git/sha "fa4a42e77b48905f87b3bf0dc1c698f2c329c722"}
+         com.github.seancorfield/honeysql
+           {:git/url "https://github.com/seancorfield/honeysql"
+            :git/sha "726f899cb90514b153cef2dc657695a85883d16e"}
+         ;; Dirigo routing (route specs are data vectors, compiled with eval).
+         ;; It validates routes with clojure.spec, which jolt doesn't pull in
+         ;; transitively (jolt supplies Clojure itself), so declare spec here.
+         org.enqueue/dirigo
+           {:git/url "https://codeberg.org/enqueue/dirigo.git"
+            :git/sha "55852a58b56c6fefbf8968db938f65330faef168"}
+         org.clojure/spec.alpha {:mvn/version "0.5.238"}
+         org.clojure/core.specs.alpha {:mvn/version "0.4.74"}
+         weavejester/integrant {:git/url "https://github.com/weavejester/integrant"
+                                :git/sha "bcad6bcf35b62d3a32a453dc26b6d3a4d659dc01"}
+         weavejester/dependency {:mvn/version "0.2.1"}
+         ;; tick date/time (over jolt's java.time) + its cljc.java-time / time-
+         ;; literals deps.
+         juxt/tick {:git/url "https://github.com/juxt/tick"
+                    :git/sha "3c2cc4e809c21476f63470cd3e5cb2ff8fa5ef69"}
+         com.widdindustries/cljc.java-time {:git/url "https://github.com/henryw374/cljc.java-time"
+                                            :git/sha "652f64fef7185a080200d7d1696e26958791ff02"}
+         com.widdindustries/time-literals {:git/url "https://github.com/henryw374/time-literals"
+                                           :git/sha "463e52e23abd1a6fc2e033934a104b1fac3d0f9e"
+                                           :deps/root "temporal"}
+         ;; clojure.tools.logging ported to jolt (stderr backend; :info+ by default)
+         org.clojure/tools.logging
+           {:git/url "https://github.com/jolt-lang/logging"
+            :git/sha "ec6747e55583118d881faf4ab41e68d7e587ce4c"}
+         ;; nREPL middleware — sessions, interruptible-eval, completions, lookup,
+         ;; and the cider-nrepl op set (info, complete, test, …) editors expect
+         jolt-lang/nrepl {:git/url "https://github.com/jolt-lang/nrepl"
+                          :git/tag "v0.4.4" :git/sha "cc5a82c734fbaad9aacb951a2fca81597f2d1cdb"}}
+
+ ;; `jolt build -m app.core` bakes these dirs' files into the binary, so the
+ ;; Selmer template + CSS resolve via io/resource with no resources/ dir on disk.
+ ;; config.edn is read via io/file at runtime, so it stays external.
+ :nrepl/middleware [nrepl.middleware/default-middleware
+                    cider.nrepl/cider-middleware]
+ :jolt/build {:embed ["resources"]}
+
+ :aliases {:dev {}
+           :test {:extra-paths ["test"]
+                  ;; the test drives the running server with jolt.http-client
+                  :extra-deps {jolt-lang/http-client
+                               {:git/url "https://github.com/jolt-lang/http-client"
+                                :git/tag "v0.1.4" :git/sha "e0c935e99b92db8e0934867f1cebcf11b3f837a5"}}
+                  :main-opts ["-m" "app.core-test"]}}
+
+  :tasks {serve {:doc "run the server" :main-opts ["-m" "app.core"]}
+          test "jolt -M:test"}}
