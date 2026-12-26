@@ -1,0 +1,47 @@
+{:jolt/min-version "0.8.37"
+ :paths ["src" "resources"]
+
+ :deps {;; HTTP server (ring-chez) and the Datastar middleware that streams the
+        ;; page to the client over SSE and re-renders it when the document changes
+        jolt-lang/ring-chez-adapter
+        {:git/url "https://github.com/jolt-lang/ring-chez-adapter"
+         :git/tag "v0.13.2" :git/sha "f284f7a98ea7cb9ee9728bdb3e5022f329be4dcd"}
+        jolt-lang/glimmer-datastar
+        {:git/url "https://github.com/jolt-lang/glimmer-datastar"
+         :git/tag "v0.1.22" :git/sha "88328cf30f117db6e11b4f331c8216515a17e0a3"}
+        ;; the thin client: draws what the server streams, sends input back
+        jolt-lang/glimmer-datastar-client
+        {:git/url "https://github.com/jolt-lang/glimmer-datastar-client"
+         :git/tag "v0.1.4" :git/sha "7dbec103d01e0b15fe22a15582def438871696ff"}
+        ;; glimmer's portable core, at the newest release (a top-level dep wins)
+        jolt-lang/glimmer
+        {:git/url "https://github.com/jolt-lang/glimmer"
+         :git/tag "v0.2.5" :git/sha "ac80cf5ba3a08a6bfbe0d459a843a55ed7b2b025"}
+        ;; markdown reader: CommonMark, GitHub's extensions, and the widgets a
+        ;; GUI is written with (forms, inputs, buttons)
+        io.github.jlt-commons/jotdown
+        {:git/url "https://github.com/jlt-commons/jotdown"
+         :git/sha "471b74b370b85062a6a98fdbe716dcf76889d0df"}}
+
+ :aliases {;; one toolkit per run; the server itself needs neither
+           :gtk {:extra-deps {jolt-lang/glimmer-gtk
+                              {:git/url "https://github.com/jolt-lang/glimmer-gtk"
+                               :git/tag "v0.2.5" :git/sha "c2f3a0b54c48c1c2cb729794b69f41b220fec6ae"}}
+                 :main-opts ["-m" "markdown-gui.gtk"]}
+           :tui {:extra-deps {jolt-lang/glimmer-tui
+                              {:git/url "https://github.com/jolt-lang/glimmer-tui"
+                               :git/tag "v0.3.6" :git/sha "7db4435635c8fff2c1542c0f75eb548b2c9ec2de"}}
+                 :main-opts ["-m" "markdown-gui.tui"]}
+           :test {:extra-paths ["test"]
+                  :main-opts ["-m" "markdown-gui.test-runner"]}}
+
+ :jolt/build {:embed ["resources"]}
+
+ :tasks {serve {:doc "run the server (PORT, default 3000)" :main-opts ["-m" "markdown-gui.server"]}
+         gui  "jolt -M:gtk"            ; a window on the local server
+         tui  "jolt -M:tui"            ; the same page in the terminal
+         test "jolt -M:test"
+         dist {:doc "binaries in target/"
+               :task (do (shell "jolt" "build" "-m" "markdown-gui.server" "-o" "target/markdown-gui-server")
+                         ;; the alias comes before `build`, as the toolkit's deps have to be on the classpath
+                         (shell "jolt" "-A:gtk" "build" "-m" "markdown-gui.gtk" "-o" "target/markdown-gui-gtk"))}}}
